@@ -245,6 +245,9 @@ button.save{
   <option value="false">مخفي</option>
  </select>
 
+ <label>فرق الاستبدال بالدينار (اتركه فارغاً لإيقاف العرض)
+ <input id="exchangePrice" type="number" min="1" step="1" placeholder="فرق الاستبدال">
+ </label>
  <input type="hidden" id="editId">
  <button class="save">💾 حفظ المنتج</button>
 </form>
@@ -314,7 +317,10 @@ async function load(){
  document.getElementById("sOrders").textContent=os.size;
 
  let sales=0;
- os.forEach(d=>sales+=Number(d.data().total||0));
+ os.forEach(d=>{
+  const o=d.data();
+  if(o.type!=='exchange'||o.status==='تم')sales+=Number(o.total||0);
+ });
  document.getElementById("sSales").textContent=sales.toLocaleString();
 }
 
@@ -360,6 +366,7 @@ form.onsubmit=async e=>{
   name:form[0].value,
   size:+form[1].value,
   price:+form[2].value,
+  exchangePrice:Number(document.getElementById('exchangePrice').value)||null,
   stock:+form[3].value,
   category:form[4].value,
   images,
@@ -384,6 +391,7 @@ window.editProduct=id=>{
  form[0].value=p.name;
  form[1].value=p.size;
  form[2].value=p.price;
+ document.getElementById('exchangePrice').value=p.exchangePrice||'';
  form[3].value=p.stock;
  form[4].value=p.category;
  form[5].value=(p.images||[]).join("\n");
