@@ -130,6 +130,10 @@ button{
 
 <div class="container">
  <h2>📦 الطلبات</h2>
+ <label>عرض الطلبات
+ <select id="kind" style="padding:10px;border-radius:10px;margin:12px">
+ <option value="all">كل الطلبات</option><option value="exchange">استبدال من المتجر</option><option value="sale">شراء عادي</option>
+ </select></label>
  <div id="orders">جاري تحميل الطلبات...</div>
 </div>
 
@@ -137,11 +141,14 @@ button{
 import { db } from "./firebase.js";
 import {
  collection, getDocs,
- doc, updateDoc, deleteDoc
+ doc, updateDoc, deleteDoc, runTransaction
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const box = document.getElementById("orders");
 
+const kind=document.getElementById('kind');
+kind.onchange=loadOrders;
+const escapeText=value=>String(value??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 /* تحميل الطلبات */
 async function loadOrders(){
  box.innerHTML = "";
@@ -153,6 +160,12 @@ async function loadOrders(){
 
  snap.forEach(d=>{
   const o = d.data();
+  const exchange=o.type==='exchange';
+  if(kind.value!=='all'&&kind.value!==(exchange?'exchange':'sale'))return;
+  const x=o.exchange||{};
+  const details=exchange?'استبدال من المتجر · القديمة '+x.oldSize+' بوصة ('+x.condition+') · '+x.method:'';
+  const products=(o.cart||[]).map(p=>p.name+(exchange&&p.size?' ('+p.size+' بوصة)':''));
+  const amount=exchange?'فرق الاستبدال':'المجموع';
 
   let cls = "new";
   if(o.status === "تم") cls = "done";
@@ -160,6 +173,7 @@ async function loadOrders(){
 
   const waMsg = `
 طلب رقم: ${d.id}
+${details}
 
 👤 الاسم: ${o.name}
 📞 الهاتف: ${o.phone}
@@ -167,24 +181,25 @@ async function loadOrders(){
 🏠 العنوان: ${o.address}
 
 🖥️ المنتجات:
-${o.cart.map(p=>"- "+p.name).join("\n")}
+${products.map(name=>"- "+name).join("\n")}
 
-💰 المجموع: ${Number(o.total).toLocaleString()} د.ع
+💰 ${amount}: ${Number(o.total).toLocaleString()} د.ع
 `;
 
   box.innerHTML += `
    <div class="order">
-    <strong>👤 ${o.name}</strong> – ${o.phone}<br>
-    <small>${o.city} - ${o.address}</small><br><br>
+    ${exchange?'<b style="background:#baf5db;color:#073429;padding:5px 10px;border-radius:9px;display:inline-block">استبدال من المتجر</b><br>رقم الطلب '+escapeText(d.id)+'<br>الشاشة القديمة '+escapeText(x.oldSize)+' بوصة · '+escapeText(x.condition)+' · '+escapeText(x.method)+'<br>':''}
+    <strong>👤 ${escapeText(o.name)}</strong> – ${escapeText(o.phone)}<br>
+    <small>${escapeText(o.city)} - ${escapeText(o.address)}</small><br><br>
 
     🖥️ <strong>المنتجات:</strong><br>
-    ${o.cart.map(p=>`• ${p.name}`).join("<br>")}<br><br>
+    ${products.map(name=>`• ${escapeText(name)}`).join("<br>")}<br><br>
 
-    💰 <strong>${Number(o.total).toLocaleString()} د.ع</strong><br>
-    📅 ${o.createdAt || ""}<br><br>
+    💰 ${amount} <strong>${Number(o.total).toLocaleString()} د.ع</strong><br>
+    📅 ${escapeText(o.createdAt)}<br><br>
 
     الحالة:
-    <span class="status ${cls}">${o.status}</span>
+    <span class="status ${cls}">${escapeText(o.status)}</span>
 
     <div class="actions">
      <button class="btn-new" onclick="setStatus('${d.id}','جديد')">جديد</button>
@@ -196,11 +211,25 @@ ${o.cart.map(p=>"- "+p.name).join("\n")}
    </div>
   `;
  });
+ if(!box.children.length)box.textContent='لا توجد طلبات بهذا التصنيف';
 }
 
 /* تغيير الحالة */
 window.setStatus = async (id,status)=>{
- await updateDoc(doc(db,"orders",id),{status});
+ try{
+  await runTransaction(db,async tx=>{
+   const ref=doc(db,'orders',id);
+   const o=(await tx.get(ref)).data();
+   if(o.type==='exchange' && (status==='تم')!==(o.status==='تم')){
+    const product=doc(db,'products',o.cart[0].id);
+    const p=(await tx.get(product)).data();
+    const stock=Number(p?.stock);
+    if(!Number.isInteger(stock)||(status==='تم'&&stock<1))throw Error('stock');
+    tx.update(product,{stock:stock+(status==='تم'?-1:1)});
+   }
+   tx.update(ref,{status});
+  });
+ }catch(e){alert(e.message==='stock'?'تعذّر تعديل المخزون. تحقق من توفر الشاشة.':'تعذّر تحديث الطلب');}
  loadOrders();
 };
 
