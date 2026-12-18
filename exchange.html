@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>استبدال الشاشات | SuperMax</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top left,#103740,transparent 55%),#070e17;color:#f7fafc;font:16px/1.7 system-ui;min-height:100vh}
+main{max-width:1100px;margin:auto;padding:20px}
+nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+a,b,strong{color:#66f4bd}a{text-decoration:none}
+h1{font-size:clamp(30px,5vw,52px);margin:36px 0 8px;line-height:1.3}
+p,small{color:#bbccd8;margin:6px 0 14px}
+ol,#offers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;padding:0}
+ol{counter-reset:step;list-style:none;margin-bottom:36px}
+li{border-top:1px solid #416271;padding-top:14px}
+li:before{counter-increment:step;content:counter(step);display:inline-grid;place-items:center;background:#20483f;color:#78ffcf;border-radius:50%;width:30px;height:30px;margin-left:8px}
+article,dialog{background:#111f2d;border:1px solid #304251;padding:20px;border-radius:20px;color:white}
+article{display:flex;flex-direction:column;max-width:480px}
+img{width:100%;height:180px;object-fit:contain;border-radius:12px;background:white}
+strong{font-size:23px;margin-top:auto}
+button,input,select{font:inherit;border:0;border-radius:12px;padding:11px;width:100%}
+button{background:#5bf0b4;color:#06211e;font-weight:bold;cursor:pointer;margin-top:14px}
+button:disabled{opacity:.6}dialog{width:min(94%,470px);max-height:94dvh}
+dialog::backdrop{background:#030810cc}
+.line button{width:auto;background:#253848;color:white;margin:0;padding:4px 12px}
+input,select{background:#07131f;color:white;border:1px solid #405362}
+label{display:block;margin-top:10px}
+h2,h3{margin:12px 0}#error{color:#ffbdb7}
+</style>
+<main>
+<nav><b dir="ltr">SuperMax</b><a href="index.html">الرجوع للمتجر ←</a></nav>
+<h1>بدّل شاشتك المكسورة بجديدة</h1>
+<p>المبلغ المعروض هو الفرق اللي تدفعه ويّا تسليم شاشتك القديمة. نأكد السعر وقبول الشاشة بعد مراجعة حالتها.</p>
+<ol><li>اختار الشاشة الجديدة وشوف الفرق</li><li>حدّد حجم القديمة وحالتها وسجّل بياناتك</li><li>نتصل بيك لتأكيد الموعد وطريقة التسليم</li></ol>
+<h2>الشاشات المتاحة للاستبدال</h2>
+<div id="offers" aria-live="polite">نحمّل العروض…</div>
+<dialog id="booking">
+<div class="line"><h2>حجز استبدال</h2><button id="close" aria-label="إغلاق">×</button></div>
+<form id="request">
+<b id="summary"></b>
+<label>حجم شاشتك القديمة بالبوصة<input name="size" type="number" min="1" max="300" placeholder="مثلاً 42" required></label>
+<label>حالة الشاشة<select name="condition" required><option value="">اختار الحالة</option><option>مكسورة</option><option>لا تعمل</option><option>عطل آخر</option></select></label>
+<label>الاسم<input name="customer" autocomplete="name" maxlength="80" required pattern=".*\S.*"></label>
+<label>رقم الهاتف<input name="phone" dir="ltr" type="tel" autocomplete="tel" placeholder="07XXXXXXXXX" required></label>
+<label>طريقة الاستبدال<select name="method"><option>بالمنزل</option><option>بالمعرض في الكرادة خارج</option></select></label>
+<div id="delivery">
+<label>المحافظة<input name="city" maxlength="40" required pattern=".*\S.*"></label>
+<label>المنطقة وأقرب نقطة دالة<input name="address" maxlength="180" required pattern=".*\S.*"></label>
+</div>
+<div id="error" role="alert"></div>
+<button id="send">إرسال طلب الاستبدال</button>
+</form>
+<div id="receipt" hidden><h3>استلمنا طلبك</h3>احتفظ برقم الطلب <bdi id="number"></bdi><p>راح نتصل بيك لتأكيد الاستبدال.</p></div>
+</dialog>
+</main>
+<script type="module">
+import {db} from './firebase.js';
+import {collection,getDocs,doc,runTransaction} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+const $=id=>document.getElementById(id);
+const form=$('request'), fields=form.elements, modal=$('booking');
+let selected;
+const eligible=p=>p.active!==false && Number(p.stock)>=1 && Number.isSafeInteger(p.exchangePrice) && p.exchangePrice>0;
+const money=p=>p.exchangePrice.toLocaleString('en-US')+' د.ع';
+async function refresh(){
+ try{
+  const products=await getDocs(collection(db,'products'));
+  $('offers').replaceChildren();
+  products.forEach(snapshot=>{
+   const p=snapshot.data();
+   if(!eligible(p))return;
+   const card=document.createElement('article');
+   card.innerHTML='<h3></h3><small></small><strong></strong><button>احجز الاستبدال</button>';
+   if(p.images?.[0]){
+    const img=new Image();img.alt=p.name;img.src=p.images[0];img.onerror=()=>img.remove();card.prepend(img);
+   }
+   card.querySelector('h3').textContent=p.name;
+   card.querySelector('small').textContent=[p.size?p.size+' بوصة':'',p.specs].filter(Boolean).join(' · ');
+   card.querySelector('strong').textContent='فرق الاستبدال '+money(p);
+   card.querySelector('button').onclick=()=>{
+    selected={id:snapshot.id,...{price:p.exchangePrice,name:p.name,size:p.size}};
+    form.reset();fields.method.onchange();form.hidden=false;$('receipt').hidden=true;
+    $('summary').textContent=p.name+' · '+money(p);$('error').textContent='';modal.showModal();
+   };
+   $('offers').append(card);
+  });
+  if(!$('offers').childElementCount)$('offers').textContent='حالياً ماكو شاشات متاحة للاستبدال.';
+ }catch{$('offers').textContent='تعذّر تحميل العروض. حدّث الصفحة للمحاولة مجدداً.'}
+}
+fields.method.onchange=()=>{
+ const store=fields.method.selectedIndex===1;
+ $('delivery').hidden=store;fields.city.required=fields.address.required=!store;
+};
+$('close').onclick=()=>modal.close();
+modal.oncancel=e=>{if($('send').disabled)e.preventDefault()};
+form.onsubmit=async e=>{
+ e.preventDefault();
+ if($('send').disabled)return;
+ const data=new FormData(form);
+ const phone=data.get('phone').replace(/[٠-٩۰-۹]/g,c=>c.charCodeAt(0)&15).replace(/[\s-]/g,'').replace(/^(\+?964|00964)/,'0');
+ if(!/^07\d{9}$/.test(phone)){$('error').textContent='اكتب رقم موبايل عراقي من 11 رقم يبدأ بـ 07';return}
+ $('send').disabled=$('close').disabled=true;$('error').textContent='جاري إرسال الطلب…';
+ const ref=doc(collection(db,'orders')), product=doc(db,'products',selected.id);
+ const store=$('delivery').hidden;
+ try{
+  await runTransaction(db,async tx=>{
+   const p=(await tx.get(product)).data();
+   if(!p||!eligible(p)||p.exchangePrice!==selected.price||p.name!==selected.name||p.size!==selected.size)throw Error('changed');
+   tx.set(ref,{type:'exchange',source:'store',name:data.get('customer').trim(),phone,
+    city:store?'بغداد':data.get('city').trim(),address:store?'المعرض':data.get('address').trim(),
+    exchange:{oldSize:Number(data.get('size')),condition:data.get('condition'),method:data.get('method')},
+    cart:[{id:selected.id,name:p.name,size:p.size||'',price:p.exchangePrice}],total:p.exchangePrice,
+    status:'جديد',createdAt:new Date().toISOString()});
+  });
+  form.hidden=true;$('receipt').hidden=false;$('number').textContent=ref.id;
+ }catch(err){
+  $('error').textContent=err.message==='changed'?'تغيّر العرض. أغلق النافذة واختار من العروض المحدّثة.':'تعذّر إرسال الطلب. حاول مرة ثانية.';
+  if(err.message==='changed')refresh();
+ }finally{$('send').disabled=$('close').disabled=false}
+};
+refresh();
+</script>
+</html>
